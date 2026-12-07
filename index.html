@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16181a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hụi Master">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Hụi Master</title>
+<style>
+/* Vỏ mở Hụi Master toàn màn hình (không có thanh cảnh báo của Google).
+   Chỉ là khung chứa: mọi dữ liệu, đăng nhập, quyền vẫn do WebApp Apps Script xử lý. */
+html,body{margin:0;height:100%;background:#16181a;overflow:hidden}
+/* Mở từ icon màn hình chính: chừa vùng giờ/pin (trên) và vạch vuốt (dưới) — app trong khung không tự biết vùng này.
+   Dải chừa dùng nền tối #16181a, thanh trạng thái chữ trắng (black-translucent), hợp giao diện Champagne. */
+#app{position:fixed;top:env(safe-area-inset-top,0px);left:env(safe-area-inset-left,0px);width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));border:0;display:block;background:#16181a}
+#cover{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#16181a;color:#f0d38a;font:600 15px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;text-align:center;padding:24px;transition:opacity .35s}
+#cover.hide{opacity:0;pointer-events:none}
+#cover img{width:84px;height:84px;border-radius:20px}
+#cover small{color:#b9b2a2;font-weight:400;max-width:34ch}
+#cover a{display:none;margin-top:6px;padding:11px 18px;border-radius:10px;border:1px solid #a78a4f;color:#f0d38a;text-decoration:none;background:linear-gradient(145deg,#45494a,#161a1c)}
+#cover.fail a{display:inline-block}
+@media (prefers-reduced-motion:reduce){#cover{transition:none}}
+</style>
+</head>
+<body>
+<div id="cover" role="status" aria-live="polite"><img src="icon-192.png" alt=""><div id="msg">Đang mở Hụi Master…</div><small id="sub"></small><a id="direct" href="#" rel="noopener">Mở bằng link gốc</a></div>
+<iframe id="app" title="Hụi Master" allow="web-share *; clipboard-read *; clipboard-write *; camera *; microphone *; fullscreen *; autoplay *" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+<script>
+{
+  // ===== Cấu hình =====
+  // Link WebApp mặc định (bản chính). Bản clone: thêm ?app=<link /exec của clone> vào địa chỉ trang này.
+  const DEFAULT_APP = 'https://script.google.com/macros/s/AKfycbz-ND0eK2p8jUtFtm41hZC56aTOSsOxvC22yIPkjbHPeb9nBxDhEnB2ZSPdKeQ9bLsL/exec';
+  const APP_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[^\/?#]+\/|macros\/)s\/[A-Za-z0-9_-]+\/exec$/;
+  // Khung HtmlService của Apps Script chạy ở *.googleusercontent.com (vd. n-abc123-0lu-script.googleusercontent.com).
+  const FRAME_ORIGIN_RE = /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/;
+  const PROTOCOL = 1, FROM_APP = 'HUI_MASTER_WEBAPP', FROM_SHELL = 'HUI_MASTER_PWA_SHELL';
+  const LOAD_TIMEOUT_MS = 30000, RELOAD_GAP_MS = 4000;
+
+  const params = new URLSearchParams(location.search);
+  const asked = (params.get('app') || '').trim();
+  const APP = APP_RE.test(asked) ? asked : DEFAULT_APP;
+  const KEY = 'hmShell436.session:' + APP;
+  const frame = document.getElementById('app'), cover = document.getElementById('cover'), msg = document.getElementById('msg'), sub = document.getElementById('sub'), direct = document.getElementById('direct');
+  direct.href = APP;
+
+  // Lưu phiên ở bộ nhớ của chính trang vỏ (trình duyệt coi là bộ nhớ chính, không bị chặn như iframe).
+  const store = {
+    get() { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); if (v && typeof v.token === 'string' && v.token.length >= 32 && v.token.length <= 200 && Number(v.expiresAt) > Date.now()) return v; localStorage.removeItem(KEY); } catch (_) {} return null; },
+    set(token, expiresAt) { try { localStorage.setItem(KEY, JSON.stringify({ token, expiresAt })); } catch (_) {} },
+    clear() { try { localStorage.removeItem(KEY); } catch (_) {} }
+  };
+
+  let appWin = null, appOrigin = '', clientId = '', loaded = false, loadTimer = 0, lastReload = 0;
+
+  function src(reload) {
+    const u = new URL(APP);
+    params.forEach((v, k) => { if (k !== 'app' && k !== 'hmShellOrigin' && k !== 'hmShellReload') u.searchParams.append(k, v); });
+    u.searchParams.set('hmShellOrigin', location.origin);
+    // Tải lại: thêm mốc thời gian để trình duyệt nạp lại thật (đổi mỗi #hash thì không nạp lại).
+    if (reload) { u.searchParams.set('hmShellReload', String(Date.now())); return u.href; }
+    return u.href + location.hash;
+  }
+  function show(text, hint, fail) {
+    msg.textContent = text; sub.textContent = hint || '';
+    cover.classList.toggle('fail', !!fail); cover.classList.remove('hide');
+  }
+  function load(reason) {
+    loaded = false; appWin = null; appOrigin = ''; clientId = '';
+    show(reason ? 'Đang tải lại Hụi Master…' : 'Đang mở Hụi Master…');
+    clearTimeout(loadTimer);
+    loadTimer = setTimeout(() => { if (!loaded) show('Chưa mở được Hụi Master', 'Kiểm tra mạng rồi mở lại trang này, hoặc dùng link gốc.', true); }, LOAD_TIMEOUT_MS);
+    frame.src = src(!!reason);
+  }
+  // Khung đã tải: ẩn màn chờ để thấy splash/màn khóa của chính WebApp (không phụ thuộc cầu nối).
+  frame.addEventListener('load', () => { if (!frame.getAttribute('src')) return; loaded = true; clearTimeout(loadTimer); setTimeout(() => cover.classList.add('hide'), 600); });
+  // Tin chỉ nhận từ khung Apps Script nằm bên trong iframe của trang này.
+  function fromOurFrame(w) {
+    try { for (let i = 0; w && i < 4; i++) { if (w === frame.contentWindow) return true; if (w === w.parent) break; w = w.parent; } } catch (_) {}
+    return false;
+  }
+  function send(type, detail) {
+    if (!appWin || !appOrigin) return;
+    appWin.postMessage({ source: FROM_SHELL, protocol: PROTOCOL, clientId, type, detail: detail || {}, sentAt: Date.now() }, appOrigin);
+  }
+
+  window.addEventListener('message', (event) => {
+    const d = event.data;
+    if (!d || typeof d !== 'object' || d.source !== FROM_APP || d.protocol !== PROTOCOL) return;
+    if (!FRAME_ORIGIN_RE.test(event.origin) || !event.source || !fromOurFrame(event.source)) return;
+    const detail = d.detail && typeof d.detail === 'object' ? d.detail : {};
+    if (d.type === 'HELLO') {
+      appWin = event.source; appOrigin = event.origin; clientId = String(d.clientId || '');
+      send('SHELL_ACK', { shell: 'V436' });
+      const s = store.get(); if (s) send('SESSION_RESTORE', { token: s.token, expiresAt: Number(s.expiresAt) });
+      return;
+    }
+    if (event.source !== appWin || event.origin !== appOrigin) return;
+    switch (d.type) {
+      case 'SESSION_STORE': {
+        const token = String(detail.token || '').trim(), exp = Number(detail.expiresAt || 0);
+        if (token.length >= 32 && token.length <= 200 && exp > Date.now()) store.set(token, exp);
+        break;
+      }
+      case 'SESSION_CLEAR': store.clear(); break;
+      case 'APP_READY': loaded = true; clearTimeout(loadTimer); cover.classList.add('hide'); break;
+      case 'RELOAD_REQUEST':
+        if (Date.now() - lastReload > RELOAD_GAP_MS) { lastReload = Date.now(); load('reload'); }
+        break;
+    }
+  });
+
+  load('');
+}
+</script>
+</body>
+</html>
