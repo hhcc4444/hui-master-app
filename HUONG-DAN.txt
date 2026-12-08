@@ -1,0 +1,54 @@
+HỤI MASTER · VỎ MỞ APP KHÔNG CÓ THANH CẢNH BÁO GOOGLE · bản thử 07/12/2026
+=========================================================================
+
+LÀ GÌ
+- Trang index.html là một "vỏ": mở WebApp Hụi Master toàn màn hình bên trong nó. Khi WebApp nằm trong trang của tên miền khác, Google không hiện thanh "Ứng dụng này do một người dùng Google Apps Script tạo".
+- Vỏ KHÔNG đổi gì của app: link /exec cũ, Mã.gs, WebApp.html, Sheet, lịch, bot giữ nguyên. Link cũ vẫn dùng song song bình thường.
+- Vỏ dùng cầu nối "vỏ PWA" có sẵn trong WebApp (hmShellOrigin, HELLO/SHELL_ACK, SESSION_STORE/RESTORE/CLEAR, RELOAD_REQUEST): phiên đăng nhập được giữ ở bộ nhớ của vỏ, nên iPhone xóa bộ nhớ khung con vẫn tự đăng nhập lại. Mật khẩu không bao giờ đi qua vỏ.
+
+FILE (đưa cả 5 file lên cùng một thư mục)
+  index.html · manifest.webmanifest · icon-180.png · icon-192.png · icon-512.png
+
+TRƯỚC KHI THỬ: kiểm tra quyền truy cập của bản triển khai
+  Apps Script → Triển khai → Quản lý bản triển khai → "Người có quyền truy cập" nên là "Bất kỳ ai".
+  Nếu đang là "Bất kỳ ai có Tài khoản Google", Safari có thể chặn đăng nhập Google bên trong vỏ → app không mở được trong vỏ (link cũ vẫn chạy).
+
+ĐƯA LÊN MẠNG (GitHub Pages, miễn phí)
+  1. Vào github.com, tạo tài khoản (nếu chưa có) → New repository → tên ví dụ: hui-master-app → Public → Create.
+  2. Trong repository: Add file → Upload files → kéo 5 file ở trên vào → Commit changes.
+  3. Settings → Pages → Build and deployment: Source = Deploy from a branch, Branch = main, thư mục / (root) → Save.
+  4. Chờ 1–3 phút, link sẽ là:  https://<tên-tài-khoản>.github.io/hui-master-app/
+  Lưu ý: repository Public nên ai cũng xem được file index.html (trong đó có link /exec bản chính — link này vốn đã nằm trong WebApp; người lạ mở vẫn chỉ thấy màn đăng nhập).
+
+BẢN CLONE
+  Dùng cùng trang vỏ, thêm ?app=<link /exec của clone> vào cuối:
+  https://<tên-tài-khoản>.github.io/hui-master-app/?app=https://script.google.com/macros/s/XXXX/exec
+  Vỏ chỉ chấp nhận link dạng https://script.google.com/.../exec; link khác bị bỏ qua (mở bản chính). Mỗi bản giữ phiên đăng nhập riêng.
+
+THÊM VÀO MÀN HÌNH CHÍNH (iPhone)
+  Mở link vỏ bằng Safari → nút Chia sẻ → Thêm vào MH chính. Icon Hụi Master, mở toàn màn hình.
+  Thanh giờ/pin: kiểu "đen" — iPhone tự giữ dải giờ/pin màu đen, app bắt đầu ngay bên dưới; phía dưới app chạy sát đáy, menu hạ thấp
+  (cần WebApp.html bản vỏ mới nhất). Đổi index.html xong phải XÓA icon cũ và THÊM LẠI từ Safari (iPhone chỉ đọc kiểu thanh giờ/pin lúc thêm icon).
+  Clone: mở link có ?app=... rồi mới Thêm vào MH chính.
+
+DANH SÁCH THỬ TRÊN IPHONE (thử cả trong Safari và từ icon màn hình chính)
+  [ ] 1. Không còn thanh cảnh báo Google; giờ/pin không đè thanh đầu app; vạch vuốt không đè thanh menu dưới.
+  [ ] 2. Đăng nhập → vuốt tắt hẳn app → mở lại: vẫn đăng nhập.
+  [ ] 3. Để app chạy nền 10–15 phút → quay lại: app tự nối lại, không trang trắng.
+  [ ] 4. Nút tải lại trên thanh đầu WebApp: nạp lại ngay trong vỏ (cần WebApp.html BẢN VỎ; với WebApp V435 thường sẽ thoát ra link gốc).
+  [ ] 5. Lưu vào Ảnh / Chia sẻ ảnh báo cáo, bill, QR.
+  [ ] 6. Chọn ảnh / chụp ảnh bill (OCR).
+  [ ] 7. Nhập bằng giọng nói (micro).
+  [ ] 8. Mở link Zalo, chuyển khoản VietQR sang app ngân hàng rồi quay lại.
+  [ ] 9. Sao chép số tài khoản.
+  [ ] 10. Bản clone qua ?app=...
+  Có mục nào hỏng: cứ dùng link cũ như trước, gửi lại ảnh màn hình để xử lý.
+
+KIỂM THỬ ĐÃ CHẠY (MÔ PHỎNG, chưa phải Google/iPhone thật)
+  Chromium khung iPhone 13, 3 nguồn giả lập (vỏ / trang /exec / khung HtmlService) chạy WebApp V435 thật: 17/17
+  bắt tay vỏ–app; giữ ?tham số và #hash; đăng nhập → vỏ lưu phiên; xóa bộ nhớ khung con → mở lại vẫn tự đăng nhập;
+  phiên hết hạn không gửi; đăng xuất → vỏ xóa phiên; app xin tải lại → nạp lại 1 lần, vẫn trong vỏ; khung lạ giả mạo
+  không lấy/ghi được phiên; ?app= lạ bị bỏ qua; mạng hỏng → nút "Mở bằng link gốc".
+  Với WebApp.html bản vỏ: 30/30 (bản 08/12 lần 4: thanh đen, bỏ kéo khung, menu hạ thấp) (thêm: trong vỏ Trang chủ không chừa thêm vùng giờ/pin + vạch vuốt; mở link gốc vẫn tự chừa) — thêm: trong vỏ ẩn lời nhắc "Bấm × góc phải", nút tải lại nạp lại trong vỏ, mở link gốc vẫn y như V435;
+  vùng an toàn iPhone: khung app từ 59px tới cách đáy 34px (không bị giờ/pin/vạch vuốt đè), không có vùng an toàn thì phủ toàn trang; thanh trạng thái tối.
+  Với WebApp V435 thường: 2 mục của bản vỏ không đạt (đúng dự kiến).
