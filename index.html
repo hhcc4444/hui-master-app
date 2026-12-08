@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#16181a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Hụi Master">
 <meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest">
@@ -17,9 +17,8 @@
 /* Vỏ mở Hụi Master toàn màn hình (không có thanh cảnh báo của Google).
    Chỉ là khung chứa: mọi dữ liệu, đăng nhập, quyền vẫn do WebApp Apps Script xử lý. */
 html,body{margin:0;height:100%;background:#16181a;overflow:hidden}
-/* Mở từ icon màn hình chính: vỏ chỉ chừa vùng giờ/pin phía trên (app trong khung không tự biết vùng này);
-   phía dưới khung chạy sát đáy màn hình, thanh menu của app tự chừa vạch vuốt.
-   iOS có lúc báo chiều cao trang thiếu đúng bằng vùng giờ/pin (để hở một dải dưới đáy) → JS kéo khung xuống tới đáy thật. */
+/* Mở từ icon màn hình chính: thanh giờ/pin kiểu "black" (iPhone tự giữ dải giờ/pin, app bắt đầu ngay dưới) — không dùng kiểu trong suốt
+   vì iOS có lúc tính khung lệch đúng bằng dải giờ/pin (hở đáy, chạm lệch ~62 điểm). Khung chạy sát đáy; thanh menu của app tự chừa vạch vuốt. */
 #frameBox{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;bottom:0;background:#16181a}
 #app{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#16181a}
 #cover{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#16181a;color:#f0d38a;font:600 15px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;text-align:center;padding:24px;transition:opacity .35s}
@@ -118,16 +117,6 @@ html,body{margin:0;height:100%;background:#16181a;overflow:hidden}
     }
   });
 
-  // iOS (mở từ màn hình chính, thanh trạng thái trong suốt) có lúc tính chiều cao trang thiếu bằng vùng giờ/pin → khung không chạm đáy.
-  const box = document.getElementById('frameBox');
-  function fit() {
-    const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-    const portrait = innerHeight >= innerWidth;
-    const full = portrait ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width);
-    const gap = standalone ? Math.round(full - innerHeight) : 0;
-    box.style.bottom = gap > 0 && gap <= 100 ? (-gap) + 'px' : '0px';
-  }
-  fit(); addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 300)); addEventListener('pageshow', fit);
   load('');
 }
 </script>
