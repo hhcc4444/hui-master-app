@@ -58,6 +58,52 @@ html,body{margin:0;height:100%;background:#000000;overflow:hidden}
     clear() { try { localStorage.removeItem(KEY); } catch (_) {} }
   };
 
+  // ===== V517: giữ hộ bản lưu số liệu =====
+  // Khung của Google trống bộ nhớ mỗi lần mở, nên app gửi một gói chữ sang đây giữ hộ để lần sau vừa đăng nhập xong là có số hiện ngay.
+  // Vỏ không đọc, không sửa nội dung gói và không gửi đi đâu: gói chỉ nằm trong bộ nhớ trình duyệt của chính máy này, không lên GitHub.
+  // Gói luôn đi cùng phiên đăng nhập: đăng xuất, hết phiên, đổi tài khoản hoặc quá 24 giờ thì xóa. Mỗi link app một gói riêng.
+  const kho = (() => {
+    const HAN = 24 * 3600 * 1000;
+    let mo = null;
+    const db = () => mo || (mo = new Promise((ok) => {
+      let xong = false; const ra = (d) => { if (!xong) { xong = true; ok(d); } else if (d) d.close(); };
+      setTimeout(() => { if (!xong) { mo = null; ra(null); } }, 3000);
+      try {
+        const r = indexedDB.open('hmShell517', 1);
+        r.onupgradeneeded = () => { r.result.createObjectStore('ban'); };
+        r.onsuccess = () => { const d = r.result; d.onversionchange = () => { d.close(); mo = null; }; d.onclose = () => { mo = null; }; ra(d); };
+        r.onerror = r.onblocked = () => { mo = null; ra(null); };
+      } catch (_) { mo = null; ra(null); }
+    }));
+    // Trả null khi trình duyệt không cho lưu. iPhone có lúc ngắt kết nối kho sau khi app chạy nền lâu: mở lại một lần rồi làm tiếp.
+    const lam = (kieu, viec, lai) => db().then((d) => new Promise((ok) => {
+      let da = false; const hong = () => { if (da) return; da = true; mo = null; ok(lai ? null : lam(kieu, viec, true)); }; // lỗi báo hai lần (error rồi abort) thì chỉ làm lại một lần
+      if (!d) { ok(null); return; }
+      try {
+        const t = d.transaction('ban', kieu), q = viec(t.objectStore('ban'));
+        t.oncomplete = () => ok(kieu === 'readonly' ? q.result || null : true);
+        t.onerror = t.onabort = hong;
+      } catch (_) { hong(); }
+    }));
+    const tuoi = (v) => !!v && typeof v.text === 'string' && v.at <= Date.now() && Date.now() - v.at < HAN;
+    return {
+      LON: 8000000,
+      doc: () => lam('readonly', (s) => s.get(APP)).then((v) => { if (v && !tuoi(v)) { lam('readwrite', (s) => s.delete(APP)); return null; } return v; }),
+      luu: (text, dau) => lam('readwrite', (s) => s.put({ at: Date.now(), dau, text }, APP)),
+      xoa: () => lam('readwrite', (s) => s.delete(APP)),
+      // Gói quá hạn của link app khác trên máy này cũng dọn luôn.
+      don: () => lam('readwrite', (s) => { const q = s.openCursor(); q.onsuccess = () => { const c = q.result; if (!c) return; if (!tuoi(c.value)) c.delete(); c.continue(); }; return q; })
+    };
+  })();
+  let goi = null; // gói của lần mở này, đọc sẵn trong lúc chờ Google dựng app
+  // V517: chỗ để sẵn cho vài lựa chọn nhỏ của riêng máy này (vd tắt tiếng nhạc): không phải số liệu, không theo phiên đăng nhập.
+  // App V517 chưa dùng tới; bản app sau muốn dùng thì không phải thay lại trang này lần nữa.
+  const may = {
+    KHOA: 'hmShell517.may:' + APP,
+    doc() { try { return localStorage.getItem(this.KHOA) || ''; } catch (_) { return ''; } },
+    luu(t) { try { if (t) localStorage.setItem(this.KHOA, t); else localStorage.removeItem(this.KHOA); } catch (_) {} }
+  };
+
   let appWin = null, appOrigin = '', clientId = '', loaded = false, loadTimer = 0, lastReload = 0;
 
   function src(reload) {
@@ -74,6 +120,7 @@ html,body{margin:0;height:100%;background:#000000;overflow:hidden}
   }
   function load(reason) {
     loaded = false; appWin = null; appOrigin = ''; clientId = '';
+    if (store.get()) goi = kho.doc(); else { goi = null; kho.xoa(); } // V517: không còn phiên thì không giữ số liệu
     show(reason ? 'Đang tải lại Hụi Master…' : 'Đang mở Hụi Master…');
     clearTimeout(loadTimer);
     loadTimer = setTimeout(() => { if (!loaded) show('Chưa mở được Hụi Master', 'Kiểm tra mạng rồi mở lại trang này, hoặc dùng link gốc.', true); }, LOAD_TIMEOUT_MS);
@@ -98,18 +145,34 @@ html,body{margin:0;height:100%;background:#000000;overflow:hidden}
     const detail = d.detail && typeof d.detail === 'object' ? d.detail : {};
     if (d.type === 'HELLO') {
       appWin = event.source; appOrigin = event.origin; clientId = String(d.clientId || '');
-      send('SHELL_ACK', { shell: 'V436' });
-      const s = store.get(); if (s) send('SESSION_RESTORE', { token: s.token, expiresAt: Number(s.expiresAt) });
+      send('SHELL_ACK', { shell: 'V517', kho: 1, may: may.doc() }); // kho: app biết vỏ này giữ hộ được bản lưu; app cũ bỏ qua
+      const s = store.get(); if (!s) return;
+      send('SESSION_RESTORE', { token: s.token, expiresAt: Number(s.expiresAt) });
+      const cua = appWin;
+      (goi || kho.doc()).then((v) => { const n = store.get(); if (v && cua === appWin && n && n.token === s.token) send('DATA_RESTORE', { at: v.at, dau: v.dau, text: v.text }); });
       return;
     }
     if (event.source !== appWin || event.origin !== appOrigin) return;
     switch (d.type) {
       case 'SESSION_STORE': {
         const token = String(detail.token || '').trim(), exp = Number(detail.expiresAt || 0);
-        if (token.length >= 32 && token.length <= 200 && exp > Date.now()) store.set(token, exp);
+        if (token.length >= 32 && token.length <= 200 && exp > Date.now()) {
+          const cu = store.get(); if (!cu || cu.token !== token) { goi = null; kho.xoa(); } // V517: đăng nhập khác thì bỏ bản lưu của lần trước
+          store.set(token, exp);
+        }
         break;
       }
-      case 'SESSION_CLEAR': store.clear(); break;
+      case 'SESSION_CLEAR': store.clear(); goi = null; kho.xoa(); break;
+      // V517: chỉ nhận bản lưu của đúng phiên đang giữ. Thẻ khác đã đăng xuất thì thẻ này không lưu lại được nữa.
+      case 'DATA_STORE': {
+        const s = store.get(), text = detail.text;
+        if (!s || String(detail.token || '') !== s.token || typeof text !== 'string' || !text || text.length > kho.LON) { send('DATA_ACK', { ok: false }); break; }
+        goi = null; // gói đọc lúc mở trang đã cũ hơn gói này
+        kho.luu(text, String(detail.dau || '').slice(0, 60)).then((v) => send('DATA_ACK', { ok: !!v }));
+        break;
+      }
+      case 'DATA_CLEAR': goi = null; kho.xoa(); break;
+      case 'DEVICE_STORE': if (typeof detail.text === 'string' && detail.text.length <= 20000) may.luu(detail.text); break;
       case 'APP_READY': loaded = true; clearTimeout(loadTimer); cover.classList.add('hide'); break;
       case 'RELOAD_REQUEST':
         if (Date.now() - lastReload > RELOAD_GAP_MS) { lastReload = Date.now(); load('reload'); }
@@ -118,6 +181,7 @@ html,body{margin:0;height:100%;background:#000000;overflow:hidden}
   });
 
   load('');
+  setTimeout(() => kho.don(), 20000);
 }
 </script>
 </body>
